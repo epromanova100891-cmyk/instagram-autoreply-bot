@@ -1,16 +1,67 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { adminPasswordConfigured } from "@/lib/auth";
-import { isBotEnabled } from "@/lib/db";
+import { getDb, isBotEnabled, listLogs } from "@/lib/db";
 import {
   appSecretConfigured,
   instagramTokenConfigured,
+  verifyAndSubscribeInstagram,
   verifyTokenConfigured,
 } from "@/lib/instagram";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const refresh = request.nextUrl.searchParams.get("refresh");
+
+  let instagramAccount: { id: string; username: string; accountType: string } | null = null;
+  let instagramTokenError: string | null = null;
+  let webhookSubscribed: boolean | null = null;
+  let webhookSubscribeError: string | null = null;
+  let subscribedFields: string[] | null = null;
+  let instagramCheckedAt: string | null = null;
+
+  if (instagramTokenConfigured()) {
+    try {
+      const diag = await verifyAndSubscribeInstagram(refresh === "1");
+      instagramAccount = diag.instagramAccount;
+      instagramTokenError = diag.instagramTokenError;
+      webhookSubscribed = diag.webhookSubscribed;
+      webhookSubscribeError = diag.webhookSubscribeError;
+      subscribedFields = diag.subscribedFields;
+      instagramCheckedAt = diag.checkedAt;
+    } catch (error) {
+      instagramTokenError = error instanceof Error ? error.message : "Ошибка проверки токена";
+    }
+  }
+
+  let loggedEventsCount = 0;
+  let lastLoggedEvent: {
+    createdAt: string;
+    source: string;
+    kind: string;
+    status: string;
+    incomingText: string;
+    detail: string | null;
+  } | null = null;
+  try {
+    const row = getDb().prepare("SELECT COUNT(*) AS c FROM logs").get() as { c: number } | undefined;
+    loggedEventsCount = row?.c ?? 0;
+    const last = listLogs({ limit: 1 })[0];
+    if (last) {
+      lastLoggedEvent = {
+        createdAt: last.createdAt,
+        source: last.source,
+        kind: last.kind,
+        status: last.status,
+        incomingText: last.incomingText,
+        detail: last.detail,
+      };
+    }
+  } catch (error) {
+    console.error("[health] logs read failed", error instanceof Error ? error.message : error);
+  }
+
   return NextResponse.json({
     ok: true,
     service: "instagram-autoreply-bot",
@@ -20,5 +71,13 @@ export async function GET() {
     instagramTokenConfigured: instagramTokenConfigured(),
     verifyTokenConfigured: verifyTokenConfigured(),
     appSecretConfigured: appSecretConfigured(),
+    instagramAccount,
+    instagramTokenError,
+    webhookSubscribed,
+    webhookSubscribeError,
+    subscribedFields,
+    instagramCheckedAt,
+    loggedEventsCount,
+    lastLoggedEvent,
   });
 }
