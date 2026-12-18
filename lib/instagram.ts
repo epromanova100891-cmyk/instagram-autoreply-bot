@@ -231,6 +231,20 @@ export async function verifyAndSubscribeInstagram(forceRefresh = false): Promise
       result.tokenShape = `len=${token.length}, prefix=${token.slice(0, 3)}, dotted=${token.includes(".")}, parts=${token.split("|").length}`;
       console.info("[instagram] facebook /me payload:", result.facebookMeSummary, result.tokenShape);
       for (const probe of [
+        `${FACEBOOK_GRAPH_HOST}/${version}/me/accounts?fields=id,name,instagram_business_account{id,username}`,
+        `${FACEBOOK_GRAPH_HOST}/${version}/17841476834991178?fields=id,username,name`,
+        `${FACEBOOK_GRAPH_HOST}/${version}/17841476834991178/subscribed_apps`,
+        `${FACEBOOK_GRAPH_HOST}/${version}/me/businesses?fields=id,name`,
+      ]) {
+        try {
+          const resp = await fetch(probe, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+          const text = await resp.text();
+          console.info("[instagram] probe2", probe.replace(FACEBOOK_GRAPH_HOST, ""), resp.status, redact(text).slice(0, 600));
+        } catch (error) {
+          console.error("[instagram] probe2 failed", error instanceof Error ? error.message : error);
+        }
+      }
+      for (const probe of [
         `${FACEBOOK_GRAPH_HOST}/${version}/me`,
         `${FACEBOOK_GRAPH_HOST}/me`,
         `${FACEBOOK_GRAPH_HOST}/${version}/me/permissions`,
