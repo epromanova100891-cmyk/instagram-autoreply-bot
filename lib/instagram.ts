@@ -230,6 +230,27 @@ export async function verifyAndSubscribeInstagram(forceRefresh = false): Promise
       ).slice(0, 500);
       result.tokenShape = `len=${token.length}, prefix=${token.slice(0, 3)}, dotted=${token.includes(".")}, parts=${token.split("|").length}`;
       console.info("[instagram] facebook /me payload:", result.facebookMeSummary, result.tokenShape);
+      for (const probe of [
+        `${FACEBOOK_GRAPH_HOST}/${version}/me`,
+        `${FACEBOOK_GRAPH_HOST}/me`,
+        `${FACEBOOK_GRAPH_HOST}/${version}/me/permissions`,
+        `${FACEBOOK_GRAPH_HOST}/${version}/me?fields=id,name&access_token=${encodeURIComponent(token)}`,
+      ]) {
+        try {
+          const useBearer = !probe.includes("access_token=");
+          const resp = await fetch(probe, { headers: useBearer ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store" });
+          const text = await resp.text();
+          console.info(
+            "[instagram] probe",
+            probe.replace(/access_token=[^&]+/, "access_token=[redacted]").replace(FACEBOOK_GRAPH_HOST, ""),
+            resp.status,
+            resp.headers.get("content-type"),
+            redact(text).slice(0, 400),
+          );
+        } catch (error) {
+          console.error("[instagram] probe failed", error instanceof Error ? error.message : error);
+        }
+      }
       const pages = await graphCall(
         `${FACEBOOK_GRAPH_HOST}/${version}/me/accounts?fields=id,name,instagram_business_account{id,username}`,
         "GET",
