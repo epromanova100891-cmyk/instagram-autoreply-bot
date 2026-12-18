@@ -20,6 +20,10 @@ export async function GET(request: NextRequest) {
   let webhookSubscribeError: string | null = null;
   let subscribedFields: string[] | null = null;
   let instagramCheckedAt: string | null = null;
+  let tokenType: string | null = null;
+  let graphHost: string | null = null;
+  let facebookAccount: { id: string; name: string } | null = null;
+  let facebookPages: unknown = null;
 
   if (instagramTokenConfigured()) {
     try {
@@ -30,6 +34,10 @@ export async function GET(request: NextRequest) {
       webhookSubscribeError = diag.webhookSubscribeError;
       subscribedFields = diag.subscribedFields;
       instagramCheckedAt = diag.checkedAt;
+      tokenType = diag.tokenType;
+      graphHost = diag.graphHost;
+      facebookAccount = diag.facebookAccount;
+      facebookPages = diag.facebookPages;
     } catch (error) {
       instagramTokenError = error instanceof Error ? error.message : "Ошибка проверки токена";
     }
@@ -77,6 +85,10 @@ export async function GET(request: NextRequest) {
     webhookSubscribeError,
     subscribedFields,
     instagramCheckedAt,
+    tokenType,
+    graphHost,
+    facebookAccount,
+    facebookPages,
     loggedEventsCount,
     lastLoggedEvent,
   });
