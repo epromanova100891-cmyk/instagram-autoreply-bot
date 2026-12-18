@@ -124,6 +124,8 @@ export type InstagramDiagnostics = {
   graphHost: string | null;
   facebookAccount: { id: string; name: string } | null;
   facebookPages: { id: string; name: string; instagramId: string | null; instagramUsername: string | null }[] | null;
+  facebookMeSummary: string | null;
+  tokenShape: string | null;
 };
 
 const DIAG_TTL_MS = 5 * 60 * 1000;
@@ -188,6 +190,8 @@ export async function verifyAndSubscribeInstagram(forceRefresh = false): Promise
       graphHost: null,
       facebookAccount: null,
       facebookPages: null,
+      facebookMeSummary: null,
+      tokenShape: null,
     };
   }
   if (!forceRefresh && diagCache && Date.now() - diagCache.at < DIAG_TTL_MS) {
@@ -208,6 +212,8 @@ export async function verifyAndSubscribeInstagram(forceRefresh = false): Promise
     graphHost: null,
     facebookAccount: null,
     facebookPages: null,
+    facebookMeSummary: null,
+    tokenShape: null,
   };
 
   const me = await graphCall(`${GRAPH_HOST}/${version}/me?fields=id,user_id,username,account_type`, "GET", token, true);
@@ -219,6 +225,11 @@ export async function verifyAndSubscribeInstagram(forceRefresh = false): Promise
       result.tokenType = "facebook_login";
       result.graphHost = FACEBOOK_GRAPH_HOST;
       result.facebookAccount = { id: String(fb.payload.id ?? ""), name: String(fb.payload.name ?? "") };
+      result.facebookMeSummary = redact(
+        JSON.stringify(fb.payload, (k, v) => (typeof v === "string" && v.length > 40 ? v.slice(0, 6) + "…" : v)),
+      ).slice(0, 500);
+      result.tokenShape = `len=${token.length}, prefix=${token.slice(0, 3)}, dotted=${token.includes(".")}, parts=${token.split("|").length}`;
+      console.info("[instagram] facebook /me payload:", result.facebookMeSummary, result.tokenShape);
       const pages = await graphCall(
         `${FACEBOOK_GRAPH_HOST}/${version}/me/accounts?fields=id,name,instagram_business_account{id,username}`,
         "GET",

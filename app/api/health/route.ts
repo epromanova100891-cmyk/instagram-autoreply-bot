@@ -24,6 +24,8 @@ export async function GET(request: NextRequest) {
   let graphHost: string | null = null;
   let facebookAccount: { id: string; name: string } | null = null;
   let facebookPages: unknown = null;
+  let facebookMeSummary: string | null = null;
+  let tokenShape: string | null = null;
 
   if (instagramTokenConfigured()) {
     try {
@@ -38,6 +40,8 @@ export async function GET(request: NextRequest) {
       graphHost = diag.graphHost;
       facebookAccount = diag.facebookAccount;
       facebookPages = diag.facebookPages;
+      facebookMeSummary = diag.facebookMeSummary;
+      tokenShape = diag.tokenShape;
     } catch (error) {
       instagramTokenError = error instanceof Error ? error.message : "Ошибка проверки токена";
     }
@@ -89,6 +93,8 @@ export async function GET(request: NextRequest) {
     graphHost,
     facebookAccount,
     facebookPages,
+    facebookMeSummary,
+    tokenShape,
     loggedEventsCount,
     lastLoggedEvent,
   });
