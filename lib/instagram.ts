@@ -37,8 +37,14 @@ async function graphPost(path: string, body: Record<string, unknown>): Promise<R
   if (!token) {
     throw new Error("INSTAGRAM_ACCESS_TOKEN не задан");
   }
-  const host = (await detectGraphHost()).host;
-  const url = `${host}/${graphVersion()}${path}`;
+  const detected = await detectGraphHost();
+  const host = detected.host;
+  let sender = "me";
+  if (host === FACEBOOK_GRAPH_HOST && detected.instagramId && path.startsWith("/me/")) {
+    // Для токена Facebook Login /me не является Instagram-аккаунтом — отправляем от имени IG-аккаунта.
+    sender = encodeURIComponent(detected.instagramId);
+  }
+  const url = `${host}/${graphVersion()}${path.replace(/^\/me\//, `/${sender}/`)}`;
   const response = await fetch(url, {
     method: "POST",
     headers: {
@@ -129,15 +135,19 @@ export type InstagramDiagnostics = {
 };
 
 const DIAG_TTL_MS = 5 * 60 * 1000;
-let hostCache: { at: number; host: string } | null = null;
+let hostCache: { at: number; host: string; instagramId: string | null } | null = null;
+
+function configuredInstagramId(): string {
+  return process.env.INSTAGRAM_ACCOUNT_ID?.trim() || "17841476834991178";
+}
 
 /** Выбирает graph.instagram.com или graph.facebook.com в зависимости от типа токена. */
-async function detectGraphHost(): Promise<{ host: string }> {
-  if (hostCache && Date.now() - hostCache.at < DIAG_TTL_MS) return { host: hostCache.host };
+async function detectGraphHost(): Promise<{ host: string; instagramId: string | null }> {
+  if (hostCache && Date.now() - hostCache.at < DIAG_TTL_MS) return { host: hostCache.host, instagramId: hostCache.instagramId };
   const diag = await verifyAndSubscribeInstagram(false);
   const host = diag.graphHost || GRAPH_HOST;
-  if (!hostCache) hostCache = { at: Date.now(), host };
-  return { host };
+  if (!hostCache) hostCache = { at: Date.now(), host, instagramId: diag.instagramAccount?.id || null };
+  return { host, instagramId: hostCache.instagramId };
 }
 let diagCache: { at: number; value: InstagramDiagnostics } | null = null;
 
@@ -230,41 +240,6 @@ export async function verifyAndSubscribeInstagram(forceRefresh = false): Promise
       ).slice(0, 500);
       result.tokenShape = `len=${token.length}, prefix=${token.slice(0, 3)}, dotted=${token.includes(".")}, parts=${token.split("|").length}`;
       console.info("[instagram] facebook /me payload:", result.facebookMeSummary, result.tokenShape);
-      for (const probe of [
-        `${FACEBOOK_GRAPH_HOST}/${version}/me/accounts?fields=id,name,instagram_business_account{id,username}`,
-        `${FACEBOOK_GRAPH_HOST}/${version}/17841476834991178?fields=id,username,name`,
-        `${FACEBOOK_GRAPH_HOST}/${version}/17841476834991178/subscribed_apps`,
-        `${FACEBOOK_GRAPH_HOST}/${version}/me/businesses?fields=id,name`,
-      ]) {
-        try {
-          const resp = await fetch(probe, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-          const text = await resp.text();
-          console.info("[instagram] probe2", probe.replace(FACEBOOK_GRAPH_HOST, ""), resp.status, redact(text).slice(0, 600));
-        } catch (error) {
-          console.error("[instagram] probe2 failed", error instanceof Error ? error.message : error);
-        }
-      }
-      for (const probe of [
-        `${FACEBOOK_GRAPH_HOST}/${version}/me`,
-        `${FACEBOOK_GRAPH_HOST}/me`,
-        `${FACEBOOK_GRAPH_HOST}/${version}/me/permissions`,
-        `${FACEBOOK_GRAPH_HOST}/${version}/me?fields=id,name&access_token=${encodeURIComponent(token)}`,
-      ]) {
-        try {
-          const useBearer = !probe.includes("access_token=");
-          const resp = await fetch(probe, { headers: useBearer ? { Authorization: `Bearer ${token}` } : {}, cache: "no-store" });
-          const text = await resp.text();
-          console.info(
-            "[instagram] probe",
-            probe.replace(/access_token=[^&]+/, "access_token=[redacted]").replace(FACEBOOK_GRAPH_HOST, ""),
-            resp.status,
-            resp.headers.get("content-type"),
-            redact(text).slice(0, 400),
-          );
-        } catch (error) {
-          console.error("[instagram] probe failed", error instanceof Error ? error.message : error);
-        }
-      }
       const pages = await graphCall(
         `${FACEBOOK_GRAPH_HOST}/${version}/me/accounts?fields=id,name,instagram_business_account{id,username}`,
         "GET",
@@ -297,6 +272,21 @@ export async function verifyAndSubscribeInstagram(forceRefresh = false): Promise
         if (linked) {
           igId = linked.instagramId || "";
           igUsername = linked.instagramUsername || "";
+        }
+      }
+      if (!igId) {
+        const known = configuredInstagramId();
+        const probe = await graphCall(
+          `${FACEBOOK_GRAPH_HOST}/${version}/${encodeURIComponent(known)}?fields=id,username`,
+          "GET",
+          token,
+          true,
+        );
+        if (probe.ok && probe.payload.id) {
+          igId = String(probe.payload.id);
+          igUsername = String(probe.payload.username ?? "");
+        } else {
+          console.error("[instagram] known IG account not accessible:", probe.error);
         }
       }
       if (igId) {
@@ -373,7 +363,7 @@ export async function verifyAndSubscribeInstagram(forceRefresh = false): Promise
         }
       }
       diagCache = { at: Date.now(), value: result };
-      hostCache = { at: Date.now(), host: FACEBOOK_GRAPH_HOST };
+      hostCache = { at: Date.now(), host: FACEBOOK_GRAPH_HOST, instagramId: result.instagramAccount?.id || null };
       return result;
     }
     result.instagramTokenError = message;
@@ -388,7 +378,7 @@ export async function verifyAndSubscribeInstagram(forceRefresh = false): Promise
     username: String(me.payload.username ?? ""),
     accountType: String(me.payload.account_type ?? ""),
   };
-  hostCache = { at: Date.now(), host: GRAPH_HOST };
+  hostCache = { at: Date.now(), host: GRAPH_HOST, instagramId: result.instagramAccount?.id || null };
   console.info("[instagram] token ok for account", {
     id,
     appScopedId: String(me.payload.id ?? ""),
