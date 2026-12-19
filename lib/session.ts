@@ -1,4 +1,5 @@
 export const SESSION_COOKIE = "ig_admin_session";
+export const CLIENT_SESSION_COOKIE = "ig_client_session";
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14;
 
 function bytesToHex(bytes: ArrayBuffer): string {
@@ -54,6 +55,32 @@ export async function passwordMatches(candidate: string): Promise<boolean> {
   const left = await hmacHex("ig-admin", candidate);
   const right = await hmacHex("ig-admin", expected);
   return safeEqual(left, right);
+}
+
+function clientSessionSecret(): string {
+  return process.env.CLIENT_SESSION_SECRET || process.env.ADMIN_PASSWORD || "fastdirect-client-session-fallback";
+}
+
+export async function createClientSessionValue(slug: string): Promise<string> {
+  const secret = clientSessionSecret();
+  const expires = Date.now() + SESSION_TTL_MS;
+  const payload = `client.${slug}.${expires}`;
+  return `${payload}.${await hmacHex(secret, payload)}`;
+}
+
+export async function clientSessionIsValid(
+  value: string | undefined | null,
+  expectedSlug: string,
+): Promise<boolean> {
+  if (!value || !expectedSlug) return false;
+  const parts = value.split(".");
+  if (parts.length !== 4) return false;
+  const [role, slug, expiresRaw, signature] = parts;
+  if (role !== "client" || slug !== expectedSlug) return false;
+  const expires = Number(expiresRaw);
+  if (!Number.isFinite(expires) || expires < Date.now()) return false;
+  const expected = await hmacHex(clientSessionSecret(), `${role}.${slug}.${expiresRaw}`);
+  return safeEqual(signature, expected);
 }
 
 export function sessionCookieOptions() {

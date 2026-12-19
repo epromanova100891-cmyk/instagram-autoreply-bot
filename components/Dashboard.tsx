@@ -3,8 +3,9 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
 import type { EventSource, LogEntry, LogStatus, MatchMode, Rule, SourceFilter, TriggerType } from "@/lib/types";
 import { DM_BYTE_LIMIT } from "@/lib/types";
+import { ClientsManager } from "./ClientsManager";
 
-type Tab = "rules" | "simulator" | "logs" | "setup";
+type Tab = "rules" | "simulator" | "logs" | "setup" | "clients";
 
 type StatusPayload = {
   botEnabled: boolean;
@@ -323,13 +324,14 @@ export function Dashboard() {
       {notice ? <p className="notice">{notice}</p> : null}
       {error ? <p className="error-text">{error}</p> : null}
 
-      <nav className="tabs" aria-label="Разделы">
+      <nav className="tabs tabs-5" aria-label="Разделы">
         {(
           [
             ["rules", "Правила"],
             ["simulator", "Симулятор"],
             ["logs", "Журнал"],
             ["setup", "Подключение Meta"],
+            ["clients", "Клиенты"],
           ] as Array<[Tab, string]>
         ).map(([id, label]) => (
           <button
@@ -728,6 +730,7 @@ export function Dashboard() {
           </ol>
         </section>
       ) : null}
+      {tab === "clients" ? <ClientsManager /> : null}
     </div>
   );
 }

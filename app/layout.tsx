@@ -13,8 +13,9 @@ const unbounded = Unbounded({
 });
 
 export const metadata: Metadata = {
-  title: "Автоответчик Instagram",
-  description: "Бесплатный автоответчик для Direct, Reels и Stories на официальном API Meta",
+  title: "FastDirect — автоответчик для Instagram 24/7",
+  description:
+    "Автоответчик для Instagram 24/7 (Reels, Direct и Stories) на официальном API Meta. Оплата картой РФ, простая админка, защита от спама.",
 };
 
 export const viewport: Viewport = {

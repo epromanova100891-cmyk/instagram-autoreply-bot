@@ -134,6 +134,71 @@ function migrate(db: Database.Database) {
     );
     CREATE INDEX IF NOT EXISTS idx_logs_created ON logs (created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_rules_priority ON rules (priority ASC);
+
+    CREATE TABLE IF NOT EXISTS clients (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      slug TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      instagram_access_token TEXT NOT NULL DEFAULT '',
+      webhook_verify_token TEXT NOT NULL,
+      bot_enabled INTEGER NOT NULL DEFAULT 1,
+      plan TEXT NOT NULL DEFAULT 'self',
+      expires_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS client_rules (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      active INTEGER NOT NULL DEFAULT 1,
+      priority INTEGER NOT NULL,
+      source TEXT NOT NULL,
+      trigger_type TEXT NOT NULL,
+      match_mode TEXT NOT NULL,
+      keywords_json TEXT NOT NULL,
+      typo_tolerant INTEGER NOT NULL DEFAULT 1,
+      reply_text TEXT NOT NULL,
+      reply_link TEXT NOT NULL DEFAULT '',
+      reply_variants TEXT NOT NULL DEFAULT '',
+      public_comment_reply TEXT NOT NULL DEFAULT '',
+      cooldown_hours INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS client_logs (
+      id TEXT PRIMARY KEY,
+      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      source TEXT NOT NULL,
+      kind TEXT NOT NULL,
+      status TEXT NOT NULL,
+      sender_id TEXT NOT NULL,
+      sender_name TEXT NOT NULL,
+      incoming_text TEXT NOT NULL,
+      matched_rule_id TEXT,
+      matched_rule_name TEXT,
+      reply_text TEXT,
+      public_comment_reply TEXT,
+      detail TEXT,
+      simulated INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS client_processed_events (
+      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      event_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (client_id, event_id)
+    );
+    CREATE TABLE IF NOT EXISTS client_cooldowns (
+      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      rule_id TEXT NOT NULL,
+      sender_id TEXT NOT NULL,
+      last_replied_at TEXT NOT NULL,
+      PRIMARY KEY (client_id, rule_id, sender_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_client_rules_priority ON client_rules (client_id, priority ASC);
+    CREATE INDEX IF NOT EXISTS idx_client_logs_created ON client_logs (client_id, created_at DESC);
   `);
   const bot = db.prepare("SELECT value FROM settings WHERE key = ?").get("bot_enabled") as
     | { value: string }

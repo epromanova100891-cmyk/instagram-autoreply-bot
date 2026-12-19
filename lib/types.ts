@@ -89,3 +89,24 @@ export type ProcessResult = {
 
 export const DM_BYTE_LIMIT = 1000;
 export const COMMENT_CHAR_LIMIT = 2200;
+
+export type ClientPlan = "self" | "turnkey" | "yearly";
+
+export type ClientRecord = {
+  id: string;
+  name: string;
+  slug: string;
+  passwordHash: string;
+  instagramAccessToken: string;
+  webhookVerifyToken: string;
+  botEnabled: boolean;
+  plan: ClientPlan;
+  expiresAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ClientPublic = Omit<ClientRecord, "passwordHash" | "instagramAccessToken"> & {
+  instagramTokenConfigured: boolean;
+  rulesCount: number;
+};

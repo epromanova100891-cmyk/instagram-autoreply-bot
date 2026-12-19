@@ -7,13 +7,17 @@ export type SendOutcome = {
   messageId?: string;
 };
 
-function instagramToken(): string | undefined {
-  // Убираем пробелы, переводы строк, кавычки и случайный префикс "Bearer ", если их вставили вместе с токеном.
-  let t = process.env.INSTAGRAM_ACCESS_TOKEN?.trim();
+function cleanToken(raw: string | undefined | null): string | undefined {
+  let t = raw?.trim();
   if (!t) return undefined;
   t = t.replace(/^["'`]+|["'`]+$/g, "").trim();
   t = t.replace(/^Bearer\s+/i, "").trim();
   return t || undefined;
+}
+
+function instagramToken(): string | undefined {
+  // Убираем пробелы, переводы строк, кавычки и случайный префикс "Bearer ", если их вставили вместе с токеном.
+  return cleanToken(process.env.INSTAGRAM_ACCESS_TOKEN);
 }
 
 function graphVersion(): string {
@@ -32,12 +36,63 @@ export function verifyTokenConfigured(): boolean {
   return Boolean(process.env.META_WEBHOOK_VERIFY_TOKEN && process.env.META_WEBHOOK_VERIFY_TOKEN.trim());
 }
 
-async function graphPost(path: string, body: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const token = instagramToken();
+const customHostCache = new Map<string, { at: number; host: string; instagramId: string | null }>();
+
+async function detectCustomGraphHost(token: string): Promise<{ host: string; instagramId: string | null }> {
+  const cached = customHostCache.get(token);
+  if (cached && Date.now() - cached.at < 5 * 60 * 1000) {
+    return { host: cached.host, instagramId: cached.instagramId };
+  }
+  // Instagram Login tokens (IGAA/IGQW) use graph.instagram.com directly.
+  if (token.startsWith("IG")) {
+    const value = { at: Date.now(), host: GRAPH_HOST, instagramId: null };
+    customHostCache.set(token, value);
+    return value;
+  }
+  // Try graph.instagram.com/me first; fallback to graph.facebook.com linked IG account.
+  try {
+    const igRes = await fetch(`${GRAPH_HOST}/${graphVersion()}/me?fields=id,username`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (igRes.ok) {
+      const value = { at: Date.now(), host: GRAPH_HOST, instagramId: null };
+      customHostCache.set(token, value);
+      return value;
+    }
+  } catch {
+    // fallback below
+  }
+  try {
+    const fbRes = await fetch(
+      `${FACEBOOK_GRAPH_HOST}/${graphVersion()}/me/accounts?fields=id,instagram_business_account{id}`,
+      { headers: { Authorization: `Bearer ${token}` } },
+    );
+    if (fbRes.ok) {
+      const data = (await fbRes.json().catch(() => ({}))) as {
+        data?: Array<{ instagram_business_account?: { id?: string } }>;
+      };
+      const igId = data.data?.find((p) => p.instagram_business_account?.id)?.instagram_business_account?.id || null;
+      const value = { at: Date.now(), host: FACEBOOK_GRAPH_HOST, instagramId: igId };
+      customHostCache.set(token, value);
+      return value;
+    }
+  } catch {
+    // fallback below
+  }
+  return { host: GRAPH_HOST, instagramId: null };
+}
+
+async function graphPost(
+  path: string,
+  body: Record<string, unknown>,
+  tokenOverride?: string,
+): Promise<Record<string, unknown>> {
+  const token = tokenOverride !== undefined ? cleanToken(tokenOverride) : instagramToken();
   if (!token) {
     throw new Error("INSTAGRAM_ACCESS_TOKEN не задан");
   }
-  const detected = await detectGraphHost();
+  const detected =
+    tokenOverride !== undefined ? await detectCustomGraphHost(token) : await detectGraphHost();
   const host = detected.host;
   let sender = "me";
   if (host === FACEBOOK_GRAPH_HOST && detected.instagramId && path.startsWith("/me/")) {
@@ -61,18 +116,27 @@ async function graphPost(path: string, body: Record<string, unknown>): Promise<R
   return payload;
 }
 
-export async function sendDirectMessage(recipientId: string, text: string): Promise<SendOutcome> {
-  if (!instagramTokenConfigured()) {
+export async function sendDirectMessage(
+  recipientId: string,
+  text: string,
+  tokenOverride?: string,
+): Promise<SendOutcome> {
+  const hasToken = tokenOverride !== undefined ? Boolean(cleanToken(tokenOverride)) : instagramTokenConfigured();
+  if (!hasToken) {
     console.info("[simulator] Direct reply", { recipientId, text });
     return {
       simulated: true,
-      detail: "Режим симулятора: INSTAGRAM_ACCESS_TOKEN не задан, ответ в Direct записан локально",
+      detail: "Режим симулятора: токен Instagram не задан, ответ в Direct записан локально",
     };
   }
-  const payload = await graphPost("/me/messages", {
-    recipient: { id: recipientId },
-    message: { text },
-  });
+  const payload = await graphPost(
+    "/me/messages",
+    {
+      recipient: { id: recipientId },
+      message: { text },
+    },
+    tokenOverride,
+  );
   return {
     simulated: false,
     detail: "Ответ отправлен в Direct через Instagram Messaging API",
@@ -80,18 +144,27 @@ export async function sendDirectMessage(recipientId: string, text: string): Prom
   };
 }
 
-export async function sendPrivateReply(commentId: string, text: string): Promise<SendOutcome> {
-  if (!instagramTokenConfigured()) {
+export async function sendPrivateReply(
+  commentId: string,
+  text: string,
+  tokenOverride?: string,
+): Promise<SendOutcome> {
+  const hasToken = tokenOverride !== undefined ? Boolean(cleanToken(tokenOverride)) : instagramTokenConfigured();
+  if (!hasToken) {
     console.info("[simulator] Private reply", { commentId, text });
     return {
       simulated: true,
       detail: "Режим симулятора: личный ответ на комментарий записан локально",
     };
   }
-  const payload = await graphPost("/me/messages", {
-    recipient: { comment_id: commentId },
-    message: { text },
-  });
+  const payload = await graphPost(
+    "/me/messages",
+    {
+      recipient: { comment_id: commentId },
+      message: { text },
+    },
+    tokenOverride,
+  );
   return {
     simulated: false,
     detail: "Личный ответ на комментарий отправлен через recipient.comment_id",
@@ -99,17 +172,26 @@ export async function sendPrivateReply(commentId: string, text: string): Promise
   };
 }
 
-export async function sendPublicCommentReply(commentId: string, text: string): Promise<SendOutcome> {
-  if (!instagramTokenConfigured()) {
+export async function sendPublicCommentReply(
+  commentId: string,
+  text: string,
+  tokenOverride?: string,
+): Promise<SendOutcome> {
+  const hasToken = tokenOverride !== undefined ? Boolean(cleanToken(tokenOverride)) : instagramTokenConfigured();
+  if (!hasToken) {
     console.info("[simulator] Public comment reply", { commentId, text });
     return {
       simulated: true,
       detail: "Режим симулятора: публичный ответ на комментарий записан локально",
     };
   }
-  const payload = await graphPost(`/${encodeURIComponent(commentId)}/replies`, {
-    message: text,
-  });
+  const payload = await graphPost(
+    `/${encodeURIComponent(commentId)}/replies`,
+    {
+      message: text,
+    },
+    tokenOverride,
+  );
   return {
     simulated: false,
     detail: "Публичный ответ на комментарий опубликован",

@@ -9,7 +9,7 @@
     "start": "next start --hostname 0.0.0.0 --port ${PORT:-3000}",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test lib/match.test.ts lib/replies.test.ts lib/migrate.test.ts lib/variants.test.ts"
+    "test": "tsx --test lib/match.test.ts lib/replies.test.ts lib/migrate.test.ts lib/variants.test.ts lib/clients.test.ts"
   },
   "engines": {
     "node": ">=20"

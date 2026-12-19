@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { FormEvent, useEffect, useState } from "react";
 
 export default function LoginPage() {
@@ -30,7 +31,7 @@ export default function LoginPage() {
         setError(data.error || "Не удалось войти");
         return;
       }
-      window.location.href = "/";
+      window.location.href = "/admin";
     } catch {
       setError("Сеть недоступна. Попробуйте ещё раз.");
     } finally {
@@ -41,36 +42,36 @@ export default function LoginPage() {
   return (
     <main className="login-shell">
       <section className="login-card">
-        <p className="eyebrow">Instagram · Direct, Reels, Stories</p>
-        <h1>Автоответчик</h1>
+        <p className="eyebrow">FastDirect · Панель владельца</p>
+        <h1>Вход в кабинет</h1>
         <p className="lead">
-          Панель управления правилами, симулятором и журналом. Вебхук Meta открыт отдельно и не
-          требует входа.
+          Управление правилами автоответчика, клиентами, симулятором и журналом событий.
         </p>
         {locked ? (
           <div className="banner warn">
-            Админка закрыта, пока не задан секрет <code>ADMIN_PASSWORD</code>. После сохранения
-            пароля обновите страницу.
+            Вход заблокирован: на сервере не задана переменная <code>ADMIN_PASSWORD</code>.
           </div>
-        ) : (
-          <form onSubmit={onSubmit} className="stack">
-            <label>
-              Пароль администратора
-              <input
-                type="password"
-                autoComplete="current-password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                placeholder="Вставьте ADMIN_PASSWORD"
-                required
-              />
-            </label>
-            {error ? <p className="error-text">{error}</p> : null}
-            <button type="submit" className="primary" disabled={pending}>
-              {pending ? "Входим…" : "Войти"}
-            </button>
-          </form>
-        )}
+        ) : null}
+        <form onSubmit={onSubmit} className="stack">
+          <label>
+            Пароль администратора
+            <input
+              type="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              placeholder="Введите пароль"
+              required
+            />
+          </label>
+          {error ? <p className="error-text">{error}</p> : null}
+          <button type="submit" className="primary" disabled={pending || locked}>
+            {pending ? "Проверяем…" : "Войти"}
+          </button>
+        </form>
+        <p className="meta" style={{ marginTop: 18 }}>
+          <Link href="/">← Вернуться на главную FastDirect</Link>
+        </p>
       </section>
     </main>
   );
